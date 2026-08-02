@@ -62,7 +62,11 @@ class JournalRecordRead(BaseModel):
     title: str
     raw_text: str | None
     raw_fields: dict[str, Any]
+    normalized_data: dict[str, Any] | None
+    normalization_warnings: list[str] | None
     source_hash: str
     review_status: JournalReviewStatus
+    normalized_at: datetime | None
+    reviewed_at: datetime | None
     created_at: datetime
     updated_at: datetime

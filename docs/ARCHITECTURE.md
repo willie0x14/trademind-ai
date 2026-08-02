@@ -32,9 +32,14 @@ CandidateTrade -> query embedding -> tenant filter -> vector retrieval
 ## Data isolation
 Every user-owned table has `user_id`. Retrieval queries filter `Trade.user_id` before ordering by vector distance. Production must additionally use authenticated identity instead of accepting arbitrary `user_id` request values. PostgreSQL Row Level Security is a Phase 2 defense-in-depth option, not a substitute for application authorization.
 
-Persistent Notion imports use `ImportSession` for ZIP-level idempotency and `JournalRecord`
-for raw review staging. Records stay pending until a later review/normalization step explicitly
-creates trades and embeddings.
+Persistent Notion imports write `ImportSession` and pending `JournalRecord` rows only. Imported
+raw records are not retrieval-eligible until a user normalizes/reviews and approves them into a
+`Trade`. Approval creates the trade, builds the embedding through the existing provider pipeline,
+marks the source journal record reviewed, and commits those changes together.
+
+The deterministic journal normalizer is conservative: it maps explicit fields and simple aliases,
+keeps unknown facts null, records warnings, and allows approve-time overrides. It does not infer
+strategy, semantic setup tags, mistakes, or outcomes from free text.
 
 ## Retrieval strategy
 MVP:

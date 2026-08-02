@@ -107,6 +107,10 @@ class JournalRecord(TimestampMixin, Base):
     review_status: Mapped[JournalReviewStatus] = mapped_column(
         Enum(JournalReviewStatus, name="journal_review_status"), nullable=False
     )
+    normalized_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    normalization_warnings: Mapped[list[str] | None] = mapped_column(JSONB)
+    normalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     import_session: Mapped[ImportSession | None] = relationship(back_populates="journal_records")
     trades: Mapped[list[Trade]] = relationship(back_populates="journal_record")
@@ -117,6 +121,7 @@ class Trade(TimestampMixin, Base):
     __table_args__ = (
         Index("ix_trades_user_asset_direction", "user_id", "asset", "direction"),
         Index("ix_trades_user_entry_time", "user_id", "entry_time"),
+        UniqueConstraint("journal_record_id", name="uq_trades_journal_record"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

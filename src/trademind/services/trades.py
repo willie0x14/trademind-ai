@@ -16,7 +16,26 @@ async def create_trade_with_embedding(
     payload: TradeCreate,
     provider: EmbeddingProvider,
 ) -> Trade:
-    trade = Trade(user_id=user_id, **payload.model_dump())
+    trade = await add_trade_with_embedding(
+        db,
+        user_id=user_id,
+        payload=payload,
+        provider=provider,
+    )
+    await db.commit()
+    await db.refresh(trade)
+    return trade
+
+
+async def add_trade_with_embedding(
+    db: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    payload: TradeCreate,
+    provider: EmbeddingProvider,
+    journal_record_id: uuid.UUID | None = None,
+) -> Trade:
+    trade = Trade(user_id=user_id, journal_record_id=journal_record_id, **payload.model_dump())
     db.add(trade)
     await db.flush()
 
@@ -42,6 +61,5 @@ async def create_trade_with_embedding(
             model=provider.model,
         )
     )
-    await db.commit()
-    await db.refresh(trade)
+    await db.flush()
     return trade
