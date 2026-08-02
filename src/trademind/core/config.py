@@ -26,6 +26,7 @@ class Settings(BaseSettings):
         "postgresql+psycopg://trademind:trademind@localhost:5432/trademind"
     )
     database_echo: bool = False
+    evidence_storage_root: str = "storage/journal-evidence"
 
     embedding_provider: str = "hash"
     embedding_dimensions: int = Field(default=1536, ge=16, le=4096)

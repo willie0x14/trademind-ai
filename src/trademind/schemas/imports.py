@@ -32,6 +32,7 @@ class NotionImportResponse(BaseModel):
     record_count: int
     created_count: int
     duplicate_count: int
+    evidence_count: int
     idempotent: bool
     warnings: list[str] = Field(default_factory=list)
 

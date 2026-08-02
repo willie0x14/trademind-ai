@@ -6,13 +6,16 @@ import zipfile
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
 
 from trademind.db.session import get_db
 from trademind.main import app
-from trademind.models.entities import ImportSession, JournalRecord, User
+from trademind.models.entities import ImportSession, JournalEvidence, JournalRecord, User
+from trademind.services.evidence_storage import LocalEvidenceStorage, get_evidence_storage
+from trademind.services.notion_imports import import_notion_export
 
 
 class _ScalarResult:
@@ -36,8 +39,10 @@ class _FakeAsyncSession:
         self.users: dict[uuid.UUID, User] = {}
         self.import_sessions: list[ImportSession] = []
         self.journal_records: list[JournalRecord] = []
+        self.journal_evidence: list[JournalEvidence] = []
         self.rollback_count = 0
         self.commit_count = 0
+        self.fail_commit = False
 
     def add_user(self, *, user_id: uuid.UUID, email: str) -> User:
         user = User(id=user_id, email=email, display_name=email.split("@")[0])
@@ -49,6 +54,8 @@ class _FakeAsyncSession:
         self._assign_persisted_defaults(entity)
         if isinstance(entity, ImportSession):
             self.import_sessions.append(entity)
+        elif isinstance(entity, JournalEvidence):
+            self.journal_evidence.append(entity)
         elif isinstance(entity, JournalRecord):
             self.journal_records.append(entity)
         elif isinstance(entity, User):
@@ -58,6 +65,8 @@ class _FakeAsyncSession:
         return None
 
     async def commit(self) -> None:
+        if self.fail_commit:
+            raise RuntimeError("commit failed")
         self.commit_count += 1
 
     async def rollback(self) -> None:
@@ -69,11 +78,22 @@ class _FakeAsyncSession:
     async def scalar(self, statement: Any) -> Any:
         entity = self._selected_entity(statement)
         params = self._statement_params(statement)
+        uuid_values = [value for value in params.values() if isinstance(value, uuid.UUID)]
+        if entity is None:
+            user_id = uuid_values[0]
+            rows = [evidence for evidence in self.journal_evidence if evidence.user_id == user_id]
+            if len(uuid_values) > 1:
+                import_session_id = uuid_values[1]
+                rows = [
+                    evidence
+                    for evidence in rows
+                    if evidence.import_session_id == import_session_id
+                ]
+            return len(rows)
         if entity is User:
             return self.users.get(self._first_uuid(params))
         if entity is ImportSession:
             values = list(params.values())
-            uuid_values = [value for value in values if isinstance(value, uuid.UUID)]
             string_values = [value for value in values if isinstance(value, str)]
             if len(string_values) >= 2:
                 user_id = uuid_values[0]
@@ -95,6 +115,41 @@ class _FakeAsyncSession:
                 ),
                 None,
             )
+        if entity is JournalRecord:
+            record_id, user_id = uuid_values[0], uuid_values[1]
+            return next(
+                (
+                    record
+                    for record in self.journal_records
+                    if record.id == record_id and record.user_id == user_id
+                ),
+                None,
+            )
+        if entity is JournalEvidence:
+            values = list(params.values())
+            uuid_values = [value for value in values if isinstance(value, uuid.UUID)]
+            if len(uuid_values) == 2:
+                user_id, import_session_id = uuid_values[0], uuid_values[1]
+                return len(
+                    [
+                        evidence
+                        for evidence in self.journal_evidence
+                        if evidence.user_id == user_id
+                        and evidence.import_session_id == import_session_id
+                    ]
+                )
+            if len(uuid_values) >= 3:
+                evidence_id, user_id, record_id = uuid_values[0], uuid_values[1], uuid_values[2]
+                return next(
+                    (
+                        evidence
+                        for evidence in self.journal_evidence
+                        if evidence.id == evidence_id
+                        and evidence.journal_record_id == record_id
+                        and evidence.user_id == user_id
+                    ),
+                    None,
+                )
         raise AssertionError(f"Unsupported scalar statement entity: {entity}")
 
     async def scalars(self, statement: Any) -> _ScalarResult:
@@ -113,6 +168,13 @@ class _FakeAsyncSession:
                 import_session_id = user_ids[1]
                 rows = [record for record in rows if record.import_session_id == import_session_id]
             rows.sort(key=lambda record: record.created_at, reverse=True)
+            return _ScalarResult(rows)
+        if entity is JournalEvidence:
+            rows = [evidence for evidence in self.journal_evidence if evidence.user_id == user_id]
+            if len(user_ids) > 1:
+                record_id = user_ids[1]
+                rows = [evidence for evidence in rows if evidence.journal_record_id == record_id]
+            rows.sort(key=lambda evidence: evidence.created_at)
             return _ScalarResult(rows)
         raise AssertionError(f"Unsupported scalars statement entity: {entity}")
 
@@ -148,11 +210,17 @@ class _FakeAsyncSession:
 
 
 @contextmanager
-def _client_with_session(session: _FakeAsyncSession) -> Iterator[TestClient]:
+def _client_with_session(
+    session: _FakeAsyncSession,
+    *,
+    evidence_storage: LocalEvidenceStorage | None = None,
+) -> Iterator[TestClient]:
     async def override_get_db() -> AsyncIterator[_FakeAsyncSession]:
         yield session
 
     app.dependency_overrides[get_db] = override_get_db
+    if evidence_storage is not None:
+        app.dependency_overrides[get_evidence_storage] = lambda: evidence_storage
     try:
         with TestClient(app) as client:
             yield client
@@ -160,7 +228,7 @@ def _client_with_session(session: _FakeAsyncSession) -> Iterator[TestClient]:
         app.dependency_overrides.clear()
 
 
-def _notion_zip(entries: dict[str, str]) -> bytes:
+def _notion_zip(entries: dict[str, str | bytes]) -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         for path, content in entries.items():
@@ -170,6 +238,10 @@ def _notion_zip(entries: dict[str, str]) -> bytes:
 
 def _upload_file(zip_bytes: bytes) -> dict[str, tuple[str, bytes, str]]:
     return {"file": ("notion-export.zip", zip_bytes, "application/zip")}
+
+
+def _notion_nested_zip(entries: dict[str, str | bytes]) -> bytes:
+    return _notion_zip({"Export-Part-1.zip": _notion_zip(entries)})
 
 
 def test_authenticated_import_persists_session_and_pending_journal_records() -> None:
@@ -207,6 +279,110 @@ def test_authenticated_import_persists_session_and_pending_journal_records() -> 
         record.raw_fields.get("Unknown Column") == "kept"
         for record in session.journal_records
     )
+
+
+def test_authenticated_import_persists_image_evidence(tmp_path: Path) -> None:
+    session = _FakeAsyncSession()
+    storage = LocalEvidenceStorage(root=tmp_path / "journal-evidence")
+    user_id = uuid.uuid4()
+    session.add_user(user_id=user_id, email="owner@example.com")
+    zip_bytes = _notion_nested_zip(
+        {
+            "Journal.csv": (
+                "Asset,HTF sc,LTF sc\n"
+                "EURUSD,Trading%20Journal/1/chart-a.png,Trading%20Journal/1/chart-b.jpg\n"
+            ),
+            "Trading Journal/1/chart-a.png": b"png-bytes",
+            "Trading Journal/1/chart-b.jpg": b"jpg-bytes",
+        }
+    )
+
+    with _client_with_session(session, evidence_storage=storage) as client:
+        response = client.post(
+            "/api/v1/imports/notion",
+            headers={"X-User-Id": str(user_id)},
+            files=_upload_file(zip_bytes),
+        )
+
+    body = response.json()
+    assert response.status_code == 201
+    assert body["evidence_count"] == 2
+    assert len(session.journal_records) == 1
+    assert len(session.journal_evidence) == 2
+    assert {evidence.journal_record_id for evidence in session.journal_evidence} == {
+        session.journal_records[0].id
+    }
+    assert {evidence.filename for evidence in session.journal_evidence} == {
+        "chart-a.png",
+        "chart-b.jpg",
+    }
+    assert all(
+        not evidence.storage_path.endswith(evidence.filename)
+        for evidence in session.journal_evidence
+    )
+    assert all(
+        (tmp_path / "journal-evidence" / evidence.storage_path).is_file()
+        for evidence in session.journal_evidence
+    )
+
+
+def test_same_zip_upload_does_not_duplicate_image_evidence(tmp_path: Path) -> None:
+    session = _FakeAsyncSession()
+    storage = LocalEvidenceStorage(root=tmp_path / "journal-evidence")
+    user_id = uuid.uuid4()
+    session.add_user(user_id=user_id, email="owner@example.com")
+    zip_bytes = _notion_nested_zip(
+        {
+            "Journal.csv": "Asset,HTF sc\nBTC,chart.png\n",
+            "chart.png": b"chart-bytes",
+        }
+    )
+
+    with _client_with_session(session, evidence_storage=storage) as client:
+        first = client.post(
+            "/api/v1/imports/notion",
+            headers={"X-User-Id": str(user_id)},
+            files=_upload_file(zip_bytes),
+        )
+        second = client.post(
+            "/api/v1/imports/notion",
+            headers={"X-User-Id": str(user_id)},
+            files=_upload_file(zip_bytes),
+        )
+
+    assert first.status_code == 201
+    assert second.status_code == 200
+    assert first.json()["evidence_count"] == 1
+    assert second.json()["evidence_count"] == 1
+    assert len(session.journal_evidence) == 1
+
+
+async def test_import_db_failure_cleans_up_newly_saved_evidence_file(tmp_path: Path) -> None:
+    session = _FakeAsyncSession()
+    session.fail_commit = True
+    storage = LocalEvidenceStorage(root=tmp_path / "journal-evidence")
+    user_id = uuid.uuid4()
+    session.add_user(user_id=user_id, email="owner@example.com")
+    zip_bytes = _notion_nested_zip(
+        {
+            "Journal.csv": "Asset,HTF sc\nBTC,chart.png\n",
+            "chart.png": b"chart-bytes",
+        }
+    )
+
+    import pytest
+
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await import_notion_export(
+            session,
+            user_id=user_id,
+            filename="notion.zip",
+            zip_bytes=zip_bytes,
+            storage=storage,
+        )
+
+    assert session.rollback_count == 1
+    assert list((tmp_path / "journal-evidence").glob("**/*.*")) == []
 
 
 def test_same_zip_upload_is_idempotent_and_does_not_duplicate_records() -> None:
@@ -274,6 +450,62 @@ def test_import_and_journal_record_reads_are_tenant_isolated() -> None:
     assert other_records.json()["items"] == []
     assert other_records.json()["total"] == 0
     assert other_import.status_code == 404
+
+
+def test_evidence_metadata_and_content_are_tenant_isolated(tmp_path: Path) -> None:
+    session = _FakeAsyncSession()
+    storage = LocalEvidenceStorage(root=tmp_path / "journal-evidence")
+    owner_id = uuid.uuid4()
+    other_id = uuid.uuid4()
+    session.add_user(user_id=owner_id, email="owner@example.com")
+    session.add_user(user_id=other_id, email="other@example.com")
+    zip_bytes = _notion_nested_zip(
+        {
+            "Journal.csv": "Asset,HTF sc\nBTC,chart.png\n",
+            "chart.png": b"chart-bytes",
+        }
+    )
+
+    with _client_with_session(session, evidence_storage=storage) as client:
+        created = client.post(
+            "/api/v1/imports/notion",
+            headers={"X-User-Id": str(owner_id)},
+            files=_upload_file(zip_bytes),
+        )
+        record_id = session.journal_records[0].id
+        evidence_id = session.journal_evidence[0].id
+        owner_metadata = client.get(
+            f"/api/v1/journal-records/{record_id}/evidence",
+            headers={"X-User-Id": str(owner_id)},
+        )
+        owner_content = client.get(
+            f"/api/v1/journal-records/{record_id}/evidence/{evidence_id}",
+            headers={"X-User-Id": str(owner_id)},
+        )
+        other_metadata = client.get(
+            f"/api/v1/journal-records/{record_id}/evidence",
+            headers={"X-User-Id": str(other_id)},
+        )
+        other_content = client.get(
+            f"/api/v1/journal-records/{record_id}/evidence/{evidence_id}",
+            headers={"X-User-Id": str(other_id)},
+        )
+
+    assert created.status_code == 201
+    assert owner_metadata.status_code == 200
+    assert owner_metadata.json() == [
+        {
+            "id": str(evidence_id),
+            "filename": "chart.png",
+            "content_type": "image/png",
+            "byte_size": len(b"chart-bytes"),
+        }
+    ]
+    assert owner_content.status_code == 200
+    assert owner_content.headers["content-type"] == "image/png"
+    assert owner_content.content == b"chart-bytes"
+    assert other_metadata.status_code == 404
+    assert other_content.status_code == 404
 
 
 def test_missing_auth_is_rejected_for_persistent_import() -> None:

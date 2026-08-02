@@ -14,6 +14,7 @@ from trademind.services.embeddings import HashEmbeddingProvider
 from trademind.services.trades import create_trade_with_embedding
 
 DEMO_EMAIL = "demo@trademind.local"
+DEMO_USER_ID = uuid.UUID("b427e950-4e62-4f50-ab13-6823349c34d1")
 
 
 async def main() -> None:
@@ -21,7 +22,7 @@ async def main() -> None:
     async with get_session_factory()() as db:
         user = await db.scalar(select(User).where(User.email == DEMO_EMAIL))
         if user is None:
-            user = User(id=uuid.uuid4(), email=DEMO_EMAIL, display_name="Demo Trader")
+            user = User(id=DEMO_USER_ID, email=DEMO_EMAIL, display_name="Demo Trader")
             db.add(user)
             await db.commit()
             await db.refresh(user)

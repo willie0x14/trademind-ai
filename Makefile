@@ -1,4 +1,4 @@
-.PHONY: install dev up down logs migrate revision test lint format typecheck check seed
+.PHONY: install dev up down logs migrate revision test lint format typecheck check seed seed-new-user
 
 install:
 	python -m pip install -e ".[dev]"
@@ -37,3 +37,6 @@ check: lint test
 
 seed:
 	python scripts/seed_demo.py
+
+seed-new-user:
+	python scripts/seed_new_user.py

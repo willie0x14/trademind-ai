@@ -8,6 +8,9 @@ Notion ZIP / manual trade
         |
         v
 Importer -> JournalRecord -> editable draft -> reviewed Trade -> Embedding
+        |          |
+        |          v
+        +----> JournalEvidence -> LocalEvidenceStorage
                                               |
 CandidateTrade -> query embedding -> tenant filter -> vector retrieval
                                               |
@@ -23,6 +26,7 @@ CandidateTrade -> query embedding -> tenant filter -> vector retrieval
 - `models`: persistence schema only.
 - `schemas`: API contracts.
 - `services/importers`: untrusted file parsing and normalization.
+- `services/evidence_storage`: local evidence file persistence behind a small replaceable port.
 - `services/embeddings`: provider-neutral embedding port/adapters.
 - `services/retrieval`: tenant-scoped similarity search.
 - `services/statistics`: deterministic probability and R calculations.
@@ -36,6 +40,13 @@ Persistent Notion imports write `ImportSession` and pending `JournalRecord` rows
 raw records are not retrieval-eligible until a user normalizes/reviews and approves them into a
 `Trade`. Approval creates the trade, builds the embedding through the existing provider pipeline,
 marks the source journal record reviewed, and commits those changes together.
+
+Notion image attachments are stored as `JournalEvidence`, not inside JSONB or PostgreSQL binary
+columns. The database row stores tenant ownership, import/session lineage, original filename,
+source path, content type, byte size, and source hash. The image bytes live under local
+`storage/journal-evidence/` in development through `LocalEvidenceStorage`. Routers do not open
+arbitrary paths directly; they resolve evidence through the storage abstraction after the database
+query has already filtered by `user_id`.
 
 The deterministic journal normalizer is conservative: it maps explicit fields and simple aliases,
 keeps unknown facts null, records warnings, and allows approve-time overrides. It does not infer
@@ -55,6 +66,11 @@ Review status stays intentionally small:
 
 All review queue, detail, normalize, draft edit, approve, and ignore queries filter by `user_id`
 at the database query boundary before returning records or mutating state.
+
+Evidence metadata and image download endpoints apply the same tenant boundary:
+`JournalRecord.id + user_id` is checked first, then `JournalEvidence.id + journal_record_id +
+user_id`. Local files are never public-served from `/storage`, and `storage_path` is not exposed
+to clients.
 
 ## Retrieval strategy
 MVP:

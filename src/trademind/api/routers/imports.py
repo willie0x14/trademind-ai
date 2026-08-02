@@ -5,7 +5,7 @@ import uuid
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile, status
 from sqlalchemy import select
 
-from trademind.api.deps import CurrentUser, DbSession
+from trademind.api.deps import CurrentUser, DbSession, EvidenceStorageDep
 from trademind.models.entities import ImportSession
 from trademind.schemas.imports import (
     ImportSessionRead,
@@ -63,6 +63,7 @@ async def preview_notion_export(file: UploadFile = NOTION_ZIP_FILE) -> NotionImp
 async def import_notion_zip(
     db: DbSession,
     current_user: CurrentUser,
+    storage: EvidenceStorageDep,
     response: Response,
     file: UploadFile = NOTION_ZIP_FILE,
 ) -> NotionImportResponse:
@@ -79,6 +80,7 @@ async def import_notion_zip(
             user_id=current_user.id,
             filename=filename,
             zip_bytes=await file.read(),
+            storage=storage,
         )
     except NotionImportError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -93,6 +95,7 @@ async def import_notion_zip(
         record_count=result.record_count,
         created_count=result.created_count,
         duplicate_count=result.duplicate_count,
+        evidence_count=result.evidence_count,
         idempotent=result.idempotent,
         warnings=result.warnings,
     )

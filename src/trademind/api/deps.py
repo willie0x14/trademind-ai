@@ -11,6 +11,7 @@ from trademind.core.config import Settings, get_settings
 from trademind.db.session import get_db
 from trademind.models.entities import User
 from trademind.services.embeddings import HashEmbeddingProvider
+from trademind.services.evidence_storage import LocalEvidenceStorage, get_evidence_storage
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
@@ -25,6 +26,7 @@ def get_embedding_provider(settings: AppSettings) -> HashEmbeddingProvider:
 
 
 EmbeddingProviderDep = Annotated[HashEmbeddingProvider, Depends(get_embedding_provider)]
+EvidenceStorageDep = Annotated[LocalEvidenceStorage, Depends(get_evidence_storage)]
 
 
 async def get_current_user(

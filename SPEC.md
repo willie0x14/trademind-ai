@@ -1,6 +1,6 @@
 # TradeMind AI — Product & Engineering Specification
 
-**Status:** Phase 2C backend review workflow  
+**Status:** Phase 3.1 journal evidence images
 **Version:** 0.1  
 **Primary owner:** 王普新  
 **Last updated:** 2026-07-27
@@ -51,6 +51,9 @@ A discretionary crypto trader who already records trades in Notion or can enter 
 - Preview records before persistence.
 - Persist source metadata and content hashes in the next implementation slice.
 - Images are retained as references/evidence only in MVP.
+- Supported chart image attachments are persisted as `JournalEvidence` metadata plus local
+  filesystem bytes, linked to the imported `JournalRecord`.
+- Evidence images are served only through tenant-protected API endpoints.
 
 ### 6.2 Normalization
 Normalize or review:
@@ -121,6 +124,7 @@ Not implemented in the scaffold, but the data model must support converting a ca
 - real-time tick ingestion;
 - computer-vision extraction as authoritative trade data;
 - complex agent framework;
+- vision LLM, OCR, screenshot tagging, image similarity, or image-derived trade signals;
 - microservices, Kafka, Kubernetes, or separate vector database;
 - public leaderboards;
 - mobile apps.
@@ -247,6 +251,8 @@ Later versions should include:
 - Keep rejected/invalid imports out of analytics.
 - Show cohort composition and matched records.
 - Compare estimates against future realized outcomes.
+- Treat screenshots as historical evidence for human review only; do not use them to calculate
+  probabilities, create predictions, or infer setup fields in MVP.
 
 ## 11. Retrieval design
 ### 11.1 Retrieval document

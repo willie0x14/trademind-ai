@@ -6,11 +6,15 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from trademind.models.entities import ImportSession, JournalRecord
+from trademind.models.entities import ImportSession, JournalEvidence, JournalRecord
 from trademind.models.enums import ImportSessionStatus, JournalReviewStatus, SourceType
+from trademind.services.evidence_storage import (
+    EvidenceStorage,
+    get_evidence_storage,
+)
 from trademind.services.importers.notion import ParsedNotionRecord, parse_notion_export
 
 NOTION_IMPORT_SOURCE_TYPE = "notion"
@@ -22,6 +26,7 @@ class NotionImportResult:
     record_count: int
     created_count: int
     duplicate_count: int
+    evidence_count: int
     idempotent: bool
     warnings: list[str]
 
@@ -61,7 +66,9 @@ async def import_notion_export(
     user_id: uuid.UUID,
     filename: str,
     zip_bytes: bytes,
+    storage: EvidenceStorage | None = None,
 ) -> NotionImportResult:
+    evidence_storage = storage or get_evidence_storage()
     import_hash = sha256_bytes(zip_bytes)
     existing_import = await db.scalar(
         select(ImportSession).where(
@@ -71,11 +78,13 @@ async def import_notion_export(
         )
     )
     if existing_import is not None:
+        evidence_count = await _count_import_evidence(db, user_id, existing_import.id)
         return NotionImportResult(
             import_session=existing_import,
             record_count=existing_import.record_count,
             created_count=0,
             duplicate_count=existing_import.record_count,
+            evidence_count=evidence_count,
             idempotent=True,
             warnings=[],
         )
@@ -103,14 +112,16 @@ async def import_notion_export(
 
     created_count = 0
     duplicate_count = 0
-    for record, record_hash in zip(records, record_hashes, strict=True):
-        if record_hash in existing_hashes:
-            duplicate_count += 1
-            continue
+    evidence_count = 0
+    newly_created_storage_paths: list[str] = []
+    try:
+        for record, record_hash in zip(records, record_hashes, strict=True):
+            if record_hash in existing_hashes:
+                duplicate_count += 1
+                continue
 
-        source_path, source_record_key = split_source_record_key(record.source_path)
-        db.add(
-            JournalRecord(
+            source_path, source_record_key = split_source_record_key(record.source_path)
+            journal_record = JournalRecord(
                 user_id=user_id,
                 import_session_id=import_session.id,
                 source_type=SourceType.NOTION_ZIP,
@@ -125,18 +136,46 @@ async def import_notion_export(
                 source_hash=record_hash,
                 review_status=JournalReviewStatus.PENDING,
             )
-        )
-        existing_hashes.add(record_hash)
-        created_count += 1
+            db.add(journal_record)
+            await db.flush()
 
-    import_session.status = ImportSessionStatus.COMPLETED
-    import_session.record_count = len(records)
-    import_session.completed_at = datetime.now(UTC)
+            for evidence in record.evidence:
+                stored = evidence_storage.save(
+                    user_id=user_id,
+                    import_session_id=import_session.id,
+                    source_hash=evidence.source_hash,
+                    filename=evidence.filename,
+                    data=evidence.data,
+                )
+                if stored.created:
+                    newly_created_storage_paths.append(stored.storage_path)
+                db.add(
+                    JournalEvidence(
+                        user_id=user_id,
+                        import_session_id=import_session.id,
+                        journal_record_id=journal_record.id,
+                        evidence_type=evidence.evidence_type,
+                        filename=evidence.filename[:500],
+                        content_type=evidence.content_type,
+                        source_path=evidence.source_path[:1000],
+                        storage_path=stored.storage_path,
+                        source_hash=evidence.source_hash,
+                        byte_size=evidence.byte_size,
+                    )
+                )
+                evidence_count += 1
 
-    try:
+            existing_hashes.add(record_hash)
+            created_count += 1
+
+        import_session.status = ImportSessionStatus.COMPLETED
+        import_session.record_count = len(records)
+        import_session.completed_at = datetime.now(UTC)
         await db.commit()
     except Exception:
         await db.rollback()
+        for storage_path in newly_created_storage_paths:
+            evidence_storage.delete(storage_path)
         raise
     await db.refresh(import_session)
 
@@ -145,6 +184,21 @@ async def import_notion_export(
         record_count=len(records),
         created_count=created_count,
         duplicate_count=duplicate_count,
+        evidence_count=evidence_count,
         idempotent=False,
         warnings=warnings,
     )
+
+
+async def _count_import_evidence(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    import_session_id: uuid.UUID,
+) -> int:
+    count = await db.scalar(
+        select(func.count(JournalEvidence.id)).where(
+            JournalEvidence.user_id == user_id,
+            JournalEvidence.import_session_id == import_session_id,
+        )
+    )
+    return int(count or 0)

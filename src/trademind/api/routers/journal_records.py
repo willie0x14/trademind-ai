@@ -3,13 +3,15 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 
-from trademind.api.deps import CurrentUser, DbSession, EmbeddingProviderDep
+from trademind.api.deps import CurrentUser, DbSession, EmbeddingProviderDep, EvidenceStorageDep
 from trademind.models.entities import JournalRecord
 from trademind.models.enums import JournalReviewStatus
 from trademind.schemas.journal_records import (
+    JournalEvidenceRead,
     JournalRecordApproveRequest,
     JournalRecordApproveResponse,
     JournalRecordDetail,
@@ -20,6 +22,7 @@ from trademind.schemas.journal_records import (
     TradeDraftPatch,
 )
 from trademind.schemas.trades import TradeRead
+from trademind.services.journal_evidence import get_record_evidence, list_record_evidence
 from trademind.services.journal_reviews import (
     approve_journal_record,
     get_owned_journal_record,
@@ -85,6 +88,42 @@ async def get_journal_record(
     current_user: CurrentUser,
 ) -> JournalRecord:
     return await get_owned_journal_record(db, user_id=current_user.id, record_id=record_id)
+
+
+@router.get("/{record_id}/evidence", response_model=list[JournalEvidenceRead])
+async def list_evidence(
+    record_id: uuid.UUID,
+    db: DbSession,
+    current_user: CurrentUser,
+) -> list[JournalEvidenceRead]:
+    evidence_items = await list_record_evidence(db, user_id=current_user.id, record_id=record_id)
+    return [JournalEvidenceRead.model_validate(evidence) for evidence in evidence_items]
+
+
+@router.get("/{record_id}/evidence/{evidence_id}")
+async def download_evidence(
+    record_id: uuid.UUID,
+    evidence_id: uuid.UUID,
+    db: DbSession,
+    current_user: CurrentUser,
+    storage: EvidenceStorageDep,
+) -> FileResponse:
+    evidence = await get_record_evidence(
+        db,
+        user_id=current_user.id,
+        record_id=record_id,
+        evidence_id=evidence_id,
+    )
+    try:
+        image_path = storage.path_for(evidence.storage_path)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Evidence not found.",
+        ) from exc
+    if not image_path.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evidence not found.")
+    return FileResponse(image_path, media_type=evidence.content_type, filename=evidence.filename)
 
 
 @router.post("/{record_id}/normalize", response_model=NormalizedTradeDraft)

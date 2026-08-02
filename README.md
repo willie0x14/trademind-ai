@@ -13,6 +13,8 @@ Implemented:
 - persistent Notion ZIP imports into pending `JournalRecord` staging rows;
 - review queue, single-record detail, persistent editable normalization drafts, and
   approve/ignore workflow;
+- imported chart screenshot evidence persisted as local files with tenant-protected metadata
+  and image APIs;
 - manual historical trade creation;
 - local development authentication via `X-User-Id`;
 - deterministic local embeddings with a provider interface;
@@ -29,7 +31,7 @@ Not implemented yet:
 - production semantic embedding adapter;
 - LLM extraction/explanation adapter;
 - user rule CRUD/evaluation;
-- frontend.
+- production image storage provider.
 
 Read [`SPEC.md`](SPEC.md) for the product contract and [`AGENTS.md`](AGENTS.md) before asking Codex to implement the next slice.
 
@@ -121,6 +123,15 @@ make seed
 The script prints a demo user id and inserts eight BTC long trades. Use that id as the
 `X-User-Id` header:
 
+For a clean development user without seeded trades, run:
+
+```bash
+make seed-new-user
+```
+
+This prints `New dev user id: <UUID>`. Paste that UUID into the frontend Development User
+field when you want to import or review data without adding demo BTC history.
+
 ```bash
 curl -X POST http://localhost:8000/api/v1/candidate-checks/evaluate \
   -H 'Content-Type: application/json' \
@@ -140,7 +151,8 @@ curl -X POST http://localhost:8000/api/v1/imports/notion/preview \
 ### Persist a Notion export
 
 Import stores raw records as `JournalRecord` rows with `review_status=pending`. It does not
-create trades or embeddings.
+create trades or embeddings. Supported Notion image attachments are stored as `JournalEvidence`
+metadata in PostgreSQL and image bytes under local `storage/journal-evidence/`.
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/imports/notion \
@@ -149,6 +161,13 @@ curl -X POST http://localhost:8000/api/v1/imports/notion \
 
 curl -H 'X-User-Id: DEMO_USER_UUID' \
   'http://localhost:8000/api/v1/journal-records?review_status=pending&limit=20&offset=0'
+
+curl -H 'X-User-Id: DEMO_USER_UUID' \
+  http://localhost:8000/api/v1/journal-records/JOURNAL_RECORD_ID/evidence
+
+curl -H 'X-User-Id: DEMO_USER_UUID' \
+  http://localhost:8000/api/v1/journal-records/JOURNAL_RECORD_ID/evidence/EVIDENCE_ID \
+  --output /tmp/trademind-evidence.png
 ```
 
 ### Review an imported journal record
@@ -195,10 +214,22 @@ Use `http://localhost:5173` for the browser workflow:
 1. Save the local Development User UUID.
 2. Import a Notion ZIP.
 3. Open pending records in Review.
-4. Normalize one record into an editable draft.
-5. Edit and save the draft.
-6. Approve the record into a reviewed trade, or ignore it.
-7. Evaluate a candidate trade against reviewed history.
+4. Inspect chart image thumbnails plus raw fields and raw text.
+5. Normalize one record into an editable draft.
+6. Edit and save the draft.
+7. Approve the record into a reviewed trade, or ignore it.
+8. Evaluate a candidate trade against reviewed history.
+
+## Journal evidence images
+
+`JournalEvidence` represents imported historical evidence attachments linked to a
+`JournalRecord`. Phase 3.1 stores `.png`, `.jpg`, `.jpeg`, and `.webp` files locally in
+development, records metadata in PostgreSQL, and serves image bytes only through authenticated
+record-scoped API endpoints. The API never exposes local storage paths.
+
+Local storage is behind `LocalEvidenceStorage`, so production can replace it with an S3/GCS-compatible
+provider later without changing router behavior. `storage/` is ignored by Git and must not be
+committed.
 
 ### Create a historical trade
 

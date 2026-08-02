@@ -75,6 +75,7 @@ class ImportSession(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     journal_records: Mapped[list[JournalRecord]] = relationship(back_populates="import_session")
+    evidence_items: Mapped[list[JournalEvidence]] = relationship(back_populates="import_session")
 
 
 class JournalRecord(TimestampMixin, Base):
@@ -114,6 +115,45 @@ class JournalRecord(TimestampMixin, Base):
 
     import_session: Mapped[ImportSession | None] = relationship(back_populates="journal_records")
     trades: Mapped[list[Trade]] = relationship(back_populates="journal_record")
+    evidence_items: Mapped[list[JournalEvidence]] = relationship(back_populates="journal_record")
+
+    @property
+    def evidence(self) -> list[JournalEvidence]:
+        return self.evidence_items
+
+
+class JournalEvidence(TimestampMixin, Base):
+    __tablename__ = "journal_evidence"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "journal_record_id",
+            "source_hash",
+            name="uq_journal_evidence_record_source_hash",
+        ),
+        Index("ix_journal_evidence_user_record", "user_id", "journal_record_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    import_session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("import_sessions.id", ondelete="CASCADE"), nullable=False
+    )
+    journal_record_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("journal_records.id", ondelete="CASCADE"), nullable=False
+    )
+    evidence_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    filename: Mapped[str] = mapped_column(String(500), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(120), nullable=False)
+    source_path: Mapped[str] = mapped_column(String(1000), nullable=False)
+    storage_path: Mapped[str] = mapped_column(String(1000), nullable=False)
+    source_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    byte_size: Mapped[int] = mapped_column(nullable=False)
+
+    import_session: Mapped[ImportSession] = relationship(back_populates="evidence_items")
+    journal_record: Mapped[JournalRecord] = relationship(back_populates="evidence_items")
 
 
 class Trade(TimestampMixin, Base):

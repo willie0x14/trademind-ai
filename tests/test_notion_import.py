@@ -1,7 +1,10 @@
 import io
 import zipfile
 
-from trademind.services.importers.notion import parse_notion_export
+from trademind.services.importers.notion import (
+    MAX_IMAGE_EVIDENCE_BYTES,
+    parse_notion_export,
+)
 
 
 def test_parse_notion_markdown_and_csv_rows() -> None:
@@ -64,6 +67,87 @@ def test_parse_csv_filename_with_chinese_and_spaces() -> None:
     assert not warnings
     assert records[0].source_path == "Trading Journal Export/交易 日誌 資料庫.csv#row=1"
     assert records[0].raw_fields["商品"] == "XAUUSD"
+
+
+def test_parse_csv_row_detects_supported_image_evidence_references() -> None:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(
+            "Export-Part-1.zip",
+            _notion_part_zip(
+                {
+                    "Journal.csv": (
+                        "Asset,HTF sc,LTF sc\n"
+                        "EURUSD,"
+                        "Trading%20Journal/105219%2072/EURUSD_1.png,"
+                        "Trading%20Journal/105219%2072/EURUSD_2.jpg\n"
+                    ),
+                    "Trading Journal/105219 72/EURUSD_1.png": b"png-bytes",
+                    "Trading Journal/105219 72/EURUSD_2.jpg": b"jpg-bytes",
+                }
+            ),
+        )
+
+    records, warnings = parse_notion_export(buffer.getvalue())
+
+    assert not warnings
+    assert len(records) == 1
+    assert [evidence.filename for evidence in records[0].evidence] == [
+        "EURUSD_1.png",
+        "EURUSD_2.jpg",
+    ]
+    assert [evidence.content_type for evidence in records[0].evidence] == [
+        "image/png",
+        "image/jpeg",
+    ]
+    assert [evidence.data for evidence in records[0].evidence] == [b"png-bytes", b"jpg-bytes"]
+
+
+def test_parse_csv_row_splits_multiple_attachment_paths_without_breaking_comma_in_folder() -> None:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(
+            "Export-Part-1.zip",
+            _notion_part_zip(
+                {
+                    "Journal.csv": (
+                        "Asset,After\n"
+                        "XAUUSD,\"Trading%20Journal%20100,000U/104286%2059/first.png, "
+                        "Trading%20Journal%20100,000U/104286%2059/second.png\"\n"
+                    ),
+                    "Trading Journal 100,000U/104286 59/first.png": b"first",
+                    "Trading Journal 100,000U/104286 59/second.png": b"second",
+                }
+            ),
+        )
+
+    records, warnings = parse_notion_export(buffer.getvalue())
+
+    assert not warnings
+    assert len(records[0].evidence) == 2
+    assert [evidence.filename for evidence in records[0].evidence] == ["first.png", "second.png"]
+
+
+def test_parse_ignores_unsupported_and_oversized_image_evidence() -> None:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(
+            "Export-Part-1.zip",
+            _notion_part_zip(
+                {
+                    "Journal.csv": "Asset,HTF sc,LTF sc\nBTC,chart.svg,large.png\n",
+                    "chart.svg": b"<svg></svg>",
+                    "large.png": b"x" * (MAX_IMAGE_EVIDENCE_BYTES + 1),
+                },
+                compression=zipfile.ZIP_STORED,
+            ),
+        )
+
+    records, warnings = parse_notion_export(buffer.getvalue())
+
+    assert records[0].evidence == []
+    assert any("unsupported image attachment" in warning for warning in warnings)
+    assert any("oversized image attachment" in warning for warning in warnings)
 
 
 def test_parse_nested_zip_containing_database_csv() -> None:
@@ -153,3 +237,15 @@ def test_rejects_nested_zip_path_traversal() -> None:
 
     with pytest.raises(NotionImportError, match="Unsafe ZIP member path"):
         parse_notion_export(outer.getvalue())
+
+
+def _notion_part_zip(
+    entries: dict[str, str | bytes],
+    *,
+    compression: int = zipfile.ZIP_DEFLATED,
+) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=compression) as archive:
+        for path, content in entries.items():
+            archive.writestr(path, content)
+    return buffer.getvalue()

@@ -115,6 +115,15 @@ class JournalRecordListResponse(BaseModel):
     offset: int
 
 
+class JournalEvidenceRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    filename: str
+    content_type: str
+    byte_size: int
+
+
 class JournalRecordDetail(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
