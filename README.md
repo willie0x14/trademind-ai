@@ -72,6 +72,7 @@ The Compose stack uses the pgvector PostgreSQL image line for PostgreSQL 17.
 Requirements:
 - Python 3.12
 - PostgreSQL with pgvector, or Docker
+- Node.js and npm for the frontend
 
 ```bash
 cp .env.example .env
@@ -82,12 +83,31 @@ make migrate
 make dev
 ```
 
+In a second terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open:
+- Backend API: `http://localhost:8000`
+- Frontend MVP: `http://localhost:5173`
+
+The frontend uses the local development auth adapter. Paste a seeded user UUID into the
+Development User field; every API request sends it as `X-User-Id`.
+
 Checks:
 
 ```bash
 make lint
 make test
 make typecheck
+
+cd frontend
+npm run test
+npm run build
 ```
 
 ## Seed demo history
@@ -167,6 +187,18 @@ curl -X POST http://localhost:8000/api/v1/journal-records/JOURNAL_RECORD_ID/appr
 curl -X POST http://localhost:8000/api/v1/journal-records/JOURNAL_RECORD_ID/ignore \
   -H 'X-User-Id: DEMO_USER_UUID'
 ```
+
+## Frontend MVP flow
+
+Use `http://localhost:5173` for the browser workflow:
+
+1. Save the local Development User UUID.
+2. Import a Notion ZIP.
+3. Open pending records in Review.
+4. Normalize one record into an editable draft.
+5. Edit and save the draft.
+6. Approve the record into a reviewed trade, or ignore it.
+7. Evaluate a candidate trade against reviewed history.
 
 ### Create a historical trade
 

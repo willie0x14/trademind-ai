@@ -9,6 +9,9 @@ __pycache__/
 htmlcov/
 dist/
 build/
+frontend/node_modules/
+frontend/.tmp-tests/
+*.tsbuildinfo
 *.egg-info/
 .idea/
 .vscode/
