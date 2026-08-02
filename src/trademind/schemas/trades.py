@@ -43,5 +43,6 @@ class TradeRead(TradeCreate):
 
     id: uuid.UUID
     user_id: uuid.UUID
+    journal_record_id: uuid.UUID | None = None
     created_at: datetime
     updated_at: datetime

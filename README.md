@@ -10,7 +10,8 @@ Implemented:
 - FastAPI modular monolith;
 - PostgreSQL + pgvector schema and Alembic migration;
 - safe Notion ZIP preview for Markdown/text/CSV;
-- persistent Notion ZIP imports into reviewable journal records;
+- persistent Notion ZIP imports into pending `JournalRecord` staging rows;
+- deterministic journal normalization drafts and approve/ignore review workflow;
 - manual historical trade creation;
 - local development authentication via `X-User-Id`;
 - deterministic local embeddings with a provider interface;
@@ -23,7 +24,7 @@ Implemented:
 
 Not implemented yet:
 - production authentication;
-- review approval from journal records into normalized trades;
+- AI extraction and setup/mistake tagging;
 - production semantic embedding adapter;
 - LLM extraction/explanation adapter;
 - user rule CRUD/evaluation;
@@ -115,11 +116,10 @@ curl -X POST http://localhost:8000/api/v1/imports/notion/preview \
   -F 'file=@/path/to/notion-export.zip'
 ```
 
-### Persist a Notion export for review
+### Persist a Notion export
 
-Local development auth uses `X-User-Id`. Persistent import stores raw records as
-`JournalRecord` rows with `review_status=pending`; it does not create trades or embeddings.
-Uploading the same ZIP for the same user returns the existing import instead of duplicating rows.
+Import stores raw records as `JournalRecord` rows with `review_status=pending`. It does not
+create trades or embeddings.
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/imports/notion \
@@ -127,7 +127,26 @@ curl -X POST http://localhost:8000/api/v1/imports/notion \
   -F 'file=@/path/to/notion-export.zip'
 
 curl -H 'X-User-Id: DEMO_USER_UUID' \
-  'http://localhost:8000/api/v1/journal-records?import_id=IMPORT_ID'
+  'http://localhost:8000/api/v1/journal-records?review_status=pending'
+```
+
+### Review an imported journal record
+
+Normalization is deterministic and conservative. Unknown fields remain null with warnings.
+Only approve creates a reviewed `Trade`, builds an embedding, and makes the trade eligible for
+candidate retrieval.
+
+```bash
+curl -X POST http://localhost:8000/api/v1/journal-records/JOURNAL_RECORD_ID/normalize \
+  -H 'X-User-Id: DEMO_USER_UUID'
+
+curl -X POST http://localhost:8000/api/v1/journal-records/JOURNAL_RECORD_ID/approve \
+  -H 'Content-Type: application/json' \
+  -H 'X-User-Id: DEMO_USER_UUID' \
+  -d '{"overrides":{"strategy":"ICT"}}'
+
+curl -X POST http://localhost:8000/api/v1/journal-records/JOURNAL_RECORD_ID/ignore \
+  -H 'X-User-Id: DEMO_USER_UUID'
 ```
 
 ### Create a historical trade
