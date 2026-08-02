@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { ErrorMessage } from "../components/ErrorMessage";
-import { api, describeApiError } from "../lib/api";
+import { API_BASE_URL, api, describeApiError } from "../lib/api";
+import {
+  emptyEvidenceMessage,
+  evidenceAltText,
+  fetchEvidenceImageBlob,
+} from "../lib/evidenceImages";
 import {
   formatDateTime,
   optionalNumber,
@@ -10,6 +15,7 @@ import {
   stringifyList,
 } from "../lib/format";
 import type {
+  JournalEvidence,
   JournalRecordDetail,
   JournalRecordSummary,
   NormalizedTradeDraft,
@@ -288,6 +294,8 @@ export function ReviewPage({ userId, importId, onClearImportFilter }: ReviewPage
             <div className="two-column">
               <section>
                 <h3>Original Evidence</h3>
+                <h4>Chart Images</h4>
+                <ChartImages userId={userId} recordId={detail.id} />
                 <h4>Raw Fields</h4>
                 <pre>{rawFieldsText}</pre>
                 <h4>Raw Text</h4>
@@ -334,6 +342,141 @@ export function ReviewPage({ userId, importId, onClearImportFilter }: ReviewPage
       </div>
     </section>
   );
+}
+
+function ChartImages({ userId, recordId }: { userId: string; recordId: string }) {
+  const [evidence, setEvidence] = useState<JournalEvidence[]>([]);
+  const [images, setImages] = useState<Record<string, ImageState>>({});
+  const [preview, setPreview] = useState<ImagePreview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const objectUrls: string[] = [];
+    setEvidence([]);
+    setImages({});
+    setPreview(null);
+    setError(null);
+
+    async function loadEvidence() {
+      try {
+        const items = await api.listJournalRecordEvidence(userId, recordId);
+        if (cancelled) {
+          return;
+        }
+        setEvidence(items);
+        setImages(
+          Object.fromEntries(items.map((item) => [item.id, { status: "loading" as const }])),
+        );
+        await Promise.all(
+          items.map(async (item) => {
+            try {
+              const blob = await fetchEvidenceImageBlob({
+                apiBaseUrl: API_BASE_URL,
+                userId,
+                recordId,
+                evidenceId: item.id,
+              });
+              const objectUrl = URL.createObjectURL(blob);
+              objectUrls.push(objectUrl);
+              if (cancelled) {
+                URL.revokeObjectURL(objectUrl);
+                return;
+              }
+              setImages((current) => ({
+                ...current,
+                [item.id]: { status: "loaded", objectUrl },
+              }));
+            } catch {
+              if (!cancelled) {
+                setImages((current) => ({
+                  ...current,
+                  [item.id]: { status: "error" },
+                }));
+              }
+            }
+          }),
+        );
+      } catch (caught) {
+        if (!cancelled) {
+          setError(describeApiError(caught));
+        }
+      }
+    }
+
+    void loadEvidence();
+
+    return () => {
+      cancelled = true;
+      objectUrls.forEach((objectUrl) => URL.revokeObjectURL(objectUrl));
+    };
+  }, [userId, recordId]);
+
+  if (error) {
+    return <p className="image-error">Unable to load image metadata.</p>;
+  }
+
+  if (evidence.length === 0) {
+    return <p className="muted">{emptyEvidenceMessage(evidence)}</p>;
+  }
+
+  return (
+    <>
+      <div className="evidence-grid">
+        {evidence.map((item) => {
+          const image = images[item.id] ?? { status: "loading" };
+          return (
+            <div className="evidence-image" key={item.id}>
+              {image.status === "loaded" ? (
+                <button
+                  className="image-button"
+                  onClick={() => setPreview({ evidence: item, objectUrl: image.objectUrl })}
+                  type="button"
+                >
+                  <img alt={evidenceAltText(item)} src={image.objectUrl} />
+                </button>
+              ) : image.status === "error" ? (
+                <div className="image-placeholder error">Unable to load image</div>
+              ) : (
+                <div className="image-placeholder">Loading...</div>
+              )}
+              <p title={item.filename}>{item.filename}</p>
+              <small>{item.content_type} · {item.byte_size} bytes</small>
+            </div>
+          );
+        })}
+      </div>
+      {preview ? (
+        <div className="image-modal" role="dialog" aria-modal="true">
+          <button
+            aria-label="Close image preview"
+            className="modal-backdrop"
+            onClick={() => setPreview(null)}
+            type="button"
+          />
+          <div className="image-modal-content">
+            <div className="modal-heading">
+              <strong>{preview.evidence.filename}</strong>
+              <button className="button secondary" onClick={() => setPreview(null)} type="button">
+                Close
+              </button>
+            </div>
+            <img alt={evidenceAltText(preview.evidence)} src={preview.objectUrl} />
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+type ImageState =
+  | { status: "loading" }
+  | { status: "error" }
+  | { status: "loaded"; objectUrl: string };
+
+interface ImagePreview {
+  evidence: JournalEvidence;
+  objectUrl: string;
 }
 
 function DraftForm({

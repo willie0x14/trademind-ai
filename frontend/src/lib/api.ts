@@ -2,6 +2,7 @@ import type {
   CandidateCheckResponse,
   CandidateTradePayload,
   ImportSession,
+  JournalEvidence,
   JournalRecordApproveResponse,
   JournalRecordDetail,
   JournalRecordListResponse,
@@ -10,7 +11,7 @@ import type {
   TradeDraftPatchPayload,
 } from "./types";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1";
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1";
 
 export class ApiError extends Error {
   status: number;
@@ -130,6 +131,10 @@ export const api = {
 
   getJournalRecord(userId: string, recordId: string): Promise<JournalRecordDetail> {
     return request<JournalRecordDetail>(`/journal-records/${recordId}`, userId);
+  },
+
+  listJournalRecordEvidence(userId: string, recordId: string): Promise<JournalEvidence[]> {
+    return request<JournalEvidence[]>(`/journal-records/${recordId}/evidence`, userId);
   },
 
   normalizeJournalRecord(userId: string, recordId: string): Promise<NormalizedTradeDraft> {

@@ -11,6 +11,7 @@ export interface NotionImportResponse {
   record_count: number;
   created_count: number;
   duplicate_count: number;
+  evidence_count: number;
   idempotent: boolean;
   warnings: string[];
 }
@@ -67,6 +68,13 @@ export interface JournalRecordListResponse {
   total: number;
   limit: number;
   offset: number;
+}
+
+export interface JournalEvidence {
+  id: string;
+  filename: string;
+  content_type: string;
+  byte_size: number;
 }
 
 export interface JournalRecordDetail {
