@@ -10,6 +10,7 @@ Implemented:
 - FastAPI modular monolith;
 - PostgreSQL + pgvector schema and Alembic migration;
 - safe Notion ZIP preview for Markdown/text/CSV;
+- persistent Notion ZIP imports into reviewable journal records;
 - manual historical trade creation;
 - local development authentication via `X-User-Id`;
 - deterministic local embeddings with a provider interface;
@@ -22,7 +23,7 @@ Implemented:
 
 Not implemented yet:
 - production authentication;
-- persistent Notion import/review workflow;
+- review approval from journal records into normalized trades;
 - production semantic embedding adapter;
 - LLM extraction/explanation adapter;
 - user rule CRUD/evaluation;
@@ -112,6 +113,21 @@ curl -X POST http://localhost:8000/api/v1/candidate-checks/evaluate \
 ```bash
 curl -X POST http://localhost:8000/api/v1/imports/notion/preview \
   -F 'file=@/path/to/notion-export.zip'
+```
+
+### Persist a Notion export for review
+
+Local development auth uses `X-User-Id`. Persistent import stores raw records as
+`JournalRecord` rows with `review_status=pending`; it does not create trades or embeddings.
+Uploading the same ZIP for the same user returns the existing import instead of duplicating rows.
+
+```bash
+curl -X POST http://localhost:8000/api/v1/imports/notion \
+  -H 'X-User-Id: DEMO_USER_UUID' \
+  -F 'file=@/path/to/notion-export.zip'
+
+curl -H 'X-User-Id: DEMO_USER_UUID' \
+  'http://localhost:8000/api/v1/journal-records?import_id=IMPORT_ID'
 ```
 
 ### Create a historical trade

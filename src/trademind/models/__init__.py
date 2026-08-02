@@ -1,6 +1,7 @@
 from trademind.models.entities import (
     CandidateCheck,
     CandidateTrade,
+    ImportSession,
     JournalRecord,
     Trade,
     TradeEmbedding,
@@ -11,6 +12,7 @@ from trademind.models.entities import (
 __all__ = [
     "CandidateCheck",
     "CandidateTrade",
+    "ImportSession",
     "JournalRecord",
     "Trade",
     "TradeEmbedding",

@@ -259,7 +259,12 @@ All weights must be versioned and evaluated against a labeled relevance set.
 Identity and profile. Authentication is not yet implemented.
 
 ### JournalRecord
-Raw source, source type/ref, normalized text, metadata, timestamps.
+Raw source, source type/path/key, import session link, deterministic source hash, raw fields,
+review status, metadata, timestamps.
+
+### ImportSession
+User-owned import attempt with source type, filename, ZIP hash, status, record count, and completion
+timestamp. Re-uploading the same ZIP for the same user is idempotent.
 
 ### Trade
 Normalized historical trade with metrics, tags, thesis, review, and market context.
@@ -279,13 +284,17 @@ Immutable-ish audit snapshot of retrieved IDs, calculations, warnings, rule viol
 ## 13. API v1
 - `GET /health`
 - `POST /api/v1/imports/notion/preview`
+- `POST /api/v1/imports/notion`
+- `GET /api/v1/imports`
+- `GET /api/v1/imports/{id}`
+- `GET /api/v1/journal-records?import_id=...`
 - `POST /api/v1/trades`
-- `GET /api/v1/trades?user_id=...`
+- `GET /api/v1/trades`
 - `POST /api/v1/candidate-checks/evaluate`
 
 Planned:
 - authentication/session endpoints;
-- persistent import jobs and review queue;
+- review queue approval into normalized trades;
 - rule CRUD;
 - candidate history;
 - post-trade conversion/review;

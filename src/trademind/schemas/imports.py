@@ -1,6 +1,12 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+import uuid
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from trademind.models.enums import ImportSessionStatus, JournalReviewStatus
 
 
 class NotionRecordPreview(BaseModel):
@@ -17,3 +23,46 @@ class NotionImportPreviewResponse(BaseModel):
     record_count: int
     records: list[NotionRecordPreview] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+
+
+class NotionImportResponse(BaseModel):
+    import_id: uuid.UUID
+    status: ImportSessionStatus
+    filename: str
+    record_count: int
+    created_count: int
+    duplicate_count: int
+    idempotent: bool
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ImportSessionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    user_id: uuid.UUID
+    source_type: str
+    filename: str
+    source_hash: str
+    status: ImportSessionStatus
+    record_count: int
+    created_at: datetime
+    completed_at: datetime | None
+
+
+class JournalRecordRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    user_id: uuid.UUID
+    import_session_id: uuid.UUID | None
+    source_type: str
+    source_path: str
+    source_record_key: str | None
+    title: str
+    raw_text: str | None
+    raw_fields: dict[str, Any]
+    source_hash: str
+    review_status: JournalReviewStatus
+    created_at: datetime
+    updated_at: datetime
