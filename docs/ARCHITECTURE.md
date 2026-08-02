@@ -1,0 +1,77 @@
+# Architecture
+
+## System shape
+TradeMind AI starts as a modular monolith because the main risk is product correctness, data quality, and retrieval quality—not service throughput. FastAPI owns HTTP orchestration, PostgreSQL owns transactional data and tenant isolation, and pgvector stores embeddings beside the source entities.
+
+```text
+Notion ZIP / manual trade
+        |
+        v
+Importer -> JournalRecord -> reviewed Trade -> Embedding
+                                              |
+CandidateTrade -> query embedding -> tenant filter -> vector retrieval
+                                              |
+                                              v
+                          deterministic statistics + rule engine
+                                              |
+                                              v
+                              grounded LLM explanation
+```
+
+## Module boundaries
+- `api/routers`: request validation and orchestration.
+- `models`: persistence schema only.
+- `schemas`: API contracts.
+- `services/importers`: untrusted file parsing and normalization.
+- `services/embeddings`: provider-neutral embedding port/adapters.
+- `services/retrieval`: tenant-scoped similarity search.
+- `services/statistics`: deterministic probability and R calculations.
+- `services/llm`: structured extraction/explanation port/adapters.
+- `prompts`: versioned prompt contracts, never business calculations.
+
+## Data isolation
+Every user-owned table has `user_id`. Retrieval queries filter `Trade.user_id` before ordering by vector distance. Production must additionally use authenticated identity instead of accepting arbitrary `user_id` request values. PostgreSQL Row Level Security is a Phase 2 defense-in-depth option, not a substitute for application authorization.
+
+## Retrieval strategy
+MVP:
+1. Build one normalized document per trade.
+2. Create a vector for the candidate.
+3. Filter by user and trade direction.
+4. Retrieve top K by cosine distance.
+5. Drop records below minimum similarity.
+6. Weight statistics by similarity.
+
+Next:
+- metadata score for setup/timeframe/asset/strategy matches;
+- recency or regime decay;
+- lexical + vector hybrid retrieval;
+- reranker;
+- offline retrieval evaluation set.
+
+## Probability model
+The API reports a historical conditional estimate, not a true current-market probability.
+
+MVP calculation:
+- raw win rate uses decisive outcomes only: wins / (wins + losses);
+- similarity-weighted wins feed a Beta prior for smoothing;
+- effective sample size penalizes concentrated weights;
+- Wilson-style interval communicates uncertainty;
+- expectancy uses similarity-weighted realized R, including breakeven trades.
+
+The result always includes calculation version, sample size, effective sample size, confidence label, and warnings.
+
+## LLM boundary
+LLM responsibilities:
+- extract candidate fields from prose;
+- classify setup/mistake tags with evidence;
+- explain matched records and rule status;
+- draft post-trade review questions.
+
+Code responsibilities:
+- identity and authorization;
+- arithmetic and statistics;
+- retrieval filters;
+- deduplication and idempotency;
+- data validation;
+- rule pass/fail checks;
+- audit logs.

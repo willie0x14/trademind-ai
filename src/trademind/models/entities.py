@@ -1,0 +1,198 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from trademind.db.vector import VECTOR
+from sqlalchemy import (
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from trademind.db.base import Base
+from trademind.models.enums import ConfidenceLabel, SourceType, TradeDirection, TradeOutcome
+
+EMBEDDING_DIMENSIONS = 1536
+
+
+class TimestampMixin:
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class User(TimestampMixin, Base):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False)
+    display_name: Mapped[str | None] = mapped_column(String(120))
+
+
+class JournalRecord(TimestampMixin, Base):
+    __tablename__ = "journal_records"
+    __table_args__ = (
+        Index("ix_journal_records_user_created", "user_id", "created_at"),
+        UniqueConstraint("user_id", "source_type", "source_ref", name="uq_journal_source"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    source_type: Mapped[SourceType] = mapped_column(
+        Enum(SourceType, name="source_type"), nullable=False
+    )
+    source_ref: Mapped[str] = mapped_column(String(500), nullable=False)
+    title: Mapped[str] = mapped_column(String(500), nullable=False)
+    raw_text: Mapped[str] = mapped_column(Text, nullable=False)
+    normalized_text: Mapped[str | None] = mapped_column(Text)
+    source_metadata: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+
+    trades: Mapped[list[Trade]] = relationship(back_populates="journal_record")
+
+
+class Trade(TimestampMixin, Base):
+    __tablename__ = "trades"
+    __table_args__ = (
+        Index("ix_trades_user_asset_direction", "user_id", "asset", "direction"),
+        Index("ix_trades_user_entry_time", "user_id", "entry_time"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    journal_record_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("journal_records.id", ondelete="SET NULL")
+    )
+    asset: Mapped[str] = mapped_column(String(50), nullable=False)
+    direction: Mapped[TradeDirection] = mapped_column(
+        Enum(TradeDirection, name="trade_direction"), nullable=False
+    )
+    timeframe: Mapped[str | None] = mapped_column(String(30))
+    strategy: Mapped[str | None] = mapped_column(String(120))
+    setup_tags: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    mistake_tags: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    entry_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    exit_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    entry_price: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
+    stop_loss: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
+    take_profit: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
+    result_r: Mapped[float | None] = mapped_column(Float)
+    pnl_amount: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
+    outcome: Mapped[TradeOutcome] = mapped_column(
+        Enum(TradeOutcome, name="trade_outcome"), nullable=False
+    )
+    thesis: Mapped[str | None] = mapped_column(Text)
+    review: Mapped[str | None] = mapped_column(Text)
+    market_context: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+
+    journal_record: Mapped[JournalRecord | None] = relationship(back_populates="trades")
+    vector: Mapped[TradeEmbedding | None] = relationship(
+        back_populates="trade", cascade="all, delete-orphan", uselist=False
+    )
+
+
+class TradeEmbedding(TimestampMixin, Base):
+    __tablename__ = "trade_embeddings"
+    __table_args__ = (
+        UniqueConstraint("trade_id", name="uq_trade_embedding_trade"),
+        Index("ix_trade_embeddings_user", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    trade_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("trades.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(VECTOR(EMBEDDING_DIMENSIONS), nullable=False)
+    provider: Mapped[str] = mapped_column(String(80), nullable=False)
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+
+    trade: Mapped[Trade] = relationship(back_populates="vector")
+
+
+class TradingRule(TimestampMixin, Base):
+    __tablename__ = "trading_rules"
+    __table_args__ = (Index("ix_trading_rules_user_active", "user_id", "active"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    rule_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    config: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    active: Mapped[bool] = mapped_column(default=True, nullable=False)
+
+
+class CandidateTrade(TimestampMixin, Base):
+    __tablename__ = "candidate_trades"
+    __table_args__ = (Index("ix_candidate_trades_user_created", "user_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    asset: Mapped[str] = mapped_column(String(50), nullable=False)
+    direction: Mapped[TradeDirection] = mapped_column(
+        Enum(TradeDirection, name="candidate_trade_direction"), nullable=False
+    )
+    timeframe: Mapped[str | None] = mapped_column(String(30))
+    strategy: Mapped[str | None] = mapped_column(String(120))
+    setup_tags: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    thesis: Mapped[str] = mapped_column(Text, nullable=False)
+    observed_signals: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    entry_price: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
+    stop_loss: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
+    take_profit: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
+
+
+class CandidateCheck(TimestampMixin, Base):
+    __tablename__ = "candidate_checks"
+    __table_args__ = (Index("ix_candidate_checks_user_created", "user_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    candidate_trade_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("candidate_trades.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    sample_size: Mapped[int] = mapped_column(nullable=False)
+    decisive_sample_size: Mapped[int] = mapped_column(nullable=False)
+    effective_sample_size: Mapped[float] = mapped_column(Float, nullable=False)
+    raw_win_rate: Mapped[float | None] = mapped_column(Float)
+    estimated_win_rate: Mapped[float | None] = mapped_column(Float)
+    interval_low: Mapped[float | None] = mapped_column(Float)
+    interval_high: Mapped[float | None] = mapped_column(Float)
+    average_r: Mapped[float | None] = mapped_column(Float)
+    expectancy_r: Mapped[float | None] = mapped_column(Float)
+    confidence: Mapped[ConfidenceLabel] = mapped_column(
+        Enum(ConfidenceLabel, name="confidence_label"), nullable=False
+    )
+    matched_trade_ids: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    rule_violations: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    calculation_version: Mapped[str] = mapped_column(String(50), nullable=False)

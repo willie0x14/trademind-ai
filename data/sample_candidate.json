@@ -1,0 +1,15 @@
+{
+  "asset": "BTCUSDT",
+  "direction": "long",
+  "timeframe": "15m",
+  "strategy": "ICT",
+  "setup_tags": ["liquidity_sweep", "fvg", "displacement"],
+  "thesis": "4H bullish bias. Sell-side liquidity was swept and 15m bullish displacement appeared. Waiting for FVG retrace.",
+  "observed_signals": {
+    "htf_bias": "bullish",
+    "liquidity_sweep": true,
+    "displacement": true,
+    "mss": true
+  },
+  "top_k": 20
+}
