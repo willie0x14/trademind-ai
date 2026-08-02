@@ -7,7 +7,7 @@ TradeMind AI starts as a modular monolith because the main risk is product corre
 Notion ZIP / manual trade
         |
         v
-Importer -> JournalRecord -> reviewed Trade -> Embedding
+Importer -> JournalRecord -> editable draft -> reviewed Trade -> Embedding
                                               |
 CandidateTrade -> query embedding -> tenant filter -> vector retrieval
                                               |
@@ -40,6 +40,21 @@ marks the source journal record reviewed, and commits those changes together.
 The deterministic journal normalizer is conservative: it maps explicit fields and simple aliases,
 keeps unknown facts null, records warnings, and allows approve-time overrides. It does not infer
 strategy, semantic setup tags, mistakes, or outcomes from free text.
+
+`JournalRecord.normalized_data` is the persisted review draft. The first normalize call creates
+that draft and stores `normalization_warnings`/`normalized_at`; later normalize calls return the
+stored draft without overwriting manual edits. `PATCH /journal-records/{id}/draft` applies partial
+trade-field edits while keeping ownership, source metadata, lifecycle state, and lineage IDs
+server-controlled. Saving a draft never creates a `Trade` or embedding.
+
+Review status stays intentionally small:
+- `PENDING` may be normalized, edited, approved, or ignored.
+- `PENDING` plus non-null `normalized_data` means a draft exists.
+- `REVIEWED` cannot be edited or ignored; approve is idempotent and returns the existing trade.
+- `IGNORED` cannot be edited or approved.
+
+All review queue, detail, normalize, draft edit, approve, and ignore queries filter by `user_id`
+at the database query boundary before returning records or mutating state.
 
 ## Retrieval strategy
 MVP:

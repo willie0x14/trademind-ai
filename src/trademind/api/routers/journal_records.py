@@ -4,47 +4,87 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from trademind.api.deps import CurrentUser, DbSession, EmbeddingProviderDep
 from trademind.models.entities import JournalRecord
 from trademind.models.enums import JournalReviewStatus
-from trademind.schemas.imports import JournalRecordRead
 from trademind.schemas.journal_records import (
     JournalRecordApproveRequest,
     JournalRecordApproveResponse,
+    JournalRecordDetail,
+    JournalRecordListResponse,
     JournalRecordReviewResponse,
+    JournalRecordSummary,
     NormalizedTradeDraft,
+    TradeDraftPatch,
 )
 from trademind.schemas.trades import TradeRead
 from trademind.services.journal_reviews import (
     approve_journal_record,
+    get_owned_journal_record,
     ignore_journal_record,
     normalize_journal_record,
+    update_journal_record_draft,
 )
 
 router = APIRouter(prefix="/journal-records", tags=["journal-records"])
 ImportIdQuery = Annotated[uuid.UUID | None, Query()]
-JournalRecordLimitQuery = Annotated[int, Query(ge=1, le=500)]
+JournalRecordLimitQuery = Annotated[int, Query(ge=1, le=100)]
+JournalRecordOffsetQuery = Annotated[int, Query(ge=0)]
 ReviewStatusQuery = Annotated[JournalReviewStatus | None, Query()]
 
 
-@router.get("", response_model=list[JournalRecordRead])
+@router.get("", response_model=JournalRecordListResponse)
 async def list_journal_records(
     db: DbSession,
     current_user: CurrentUser,
     import_id: ImportIdQuery = None,
     review_status: ReviewStatusQuery = None,
-    limit: JournalRecordLimitQuery = 100,
-) -> list[JournalRecord]:
+    limit: JournalRecordLimitQuery = 20,
+    offset: JournalRecordOffsetQuery = 0,
+) -> JournalRecordListResponse:
     stmt = select(JournalRecord).where(JournalRecord.user_id == current_user.id)
     if import_id is not None:
         stmt = stmt.where(JournalRecord.import_session_id == import_id)
     if review_status is not None:
         stmt = stmt.where(JournalRecord.review_status == review_status)
 
-    rows = await db.scalars(stmt.order_by(JournalRecord.created_at.desc()).limit(limit))
-    return list(rows.all())
+    total_result = await db.execute(select(func.count()).select_from(stmt.subquery()))
+    rows = await db.scalars(
+        stmt.order_by(JournalRecord.created_at.desc()).limit(limit).offset(offset)
+    )
+    return JournalRecordListResponse(
+        items=[
+            JournalRecordSummary(
+                id=record.id,
+                import_session_id=record.import_session_id,
+                source_type=record.source_type,
+                source_path=record.source_path,
+                source_record_key=record.source_record_key,
+                title=record.title,
+                review_status=record.review_status,
+                normalized_summary=_normalized_summary(record.normalized_data),
+                normalized_at=record.normalized_at,
+                reviewed_at=record.reviewed_at,
+                created_at=record.created_at,
+                updated_at=record.updated_at,
+            )
+            for record in rows.all()
+        ],
+        total=total_result.scalar_one(),
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/{record_id}", response_model=JournalRecordDetail)
+async def get_journal_record(
+    record_id: uuid.UUID,
+    db: DbSession,
+    current_user: CurrentUser,
+) -> JournalRecord:
+    return await get_owned_journal_record(db, user_id=current_user.id, record_id=record_id)
 
 
 @router.post("/{record_id}/normalize", response_model=NormalizedTradeDraft)
@@ -54,6 +94,21 @@ async def normalize_record(
     current_user: CurrentUser,
 ) -> NormalizedTradeDraft:
     return await normalize_journal_record(db, user_id=current_user.id, record_id=record_id)
+
+
+@router.patch("/{record_id}/draft", response_model=NormalizedTradeDraft)
+async def update_record_draft(
+    record_id: uuid.UUID,
+    payload: TradeDraftPatch,
+    db: DbSession,
+    current_user: CurrentUser,
+) -> NormalizedTradeDraft:
+    return await update_journal_record_draft(
+        db,
+        user_id=current_user.id,
+        record_id=record_id,
+        patch=payload,
+    )
 
 
 @router.post(
@@ -93,3 +148,24 @@ async def ignore_record(
 ) -> JournalRecordReviewResponse:
     record = await ignore_journal_record(db, user_id=current_user.id, record_id=record_id)
     return JournalRecordReviewResponse(id=record.id, review_status=record.review_status)
+
+
+def _normalized_summary(normalized_data: dict[str, object] | None) -> dict[str, object] | None:
+    if normalized_data is None:
+        return None
+    summary_fields = (
+        "asset",
+        "direction",
+        "timeframe",
+        "strategy",
+        "outcome",
+        "result_r",
+        "setup_tags",
+        "mistake_tags",
+        "missing_required_fields",
+    )
+    return {
+        field: normalized_data.get(field)
+        for field in summary_fields
+        if field in normalized_data
+    }

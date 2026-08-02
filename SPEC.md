@@ -1,6 +1,6 @@
 # TradeMind AI — Product & Engineering Specification
 
-**Status:** Phase 1 implementation scaffold  
+**Status:** Phase 2C backend review workflow  
 **Version:** 0.1  
 **Primary owner:** 王普新  
 **Last updated:** 2026-07-27
@@ -129,15 +129,17 @@ Not implemented in the scaffold, but the data model must support converting a ca
 1. User exports Notion workspace/page as ZIP.
 2. User uploads ZIP and sees parsed record previews.
 3. System persists records idempotently.
-4. Extraction proposes normalized Trade fields with evidence.
-5. User reviews and approves trades.
-6. System computes embeddings only for approved records.
-7. User enters a candidate trade.
-8. System authenticates user and filters to their trades.
-9. System retrieves a comparable cohort.
-10. Backend computes statistics and rules deterministically.
-11. LLM explains the evidence without changing calculations.
-12. User records the eventual outcome and completes a review.
+4. User opens the review queue and selects one `JournalRecord`.
+5. Extraction proposes normalized Trade fields with evidence.
+6. User edits and saves the persistent draft.
+7. User approves or ignores the record.
+8. System computes embeddings only for approved records.
+9. User enters a candidate trade.
+10. System authenticates user and filters to their trades.
+11. System retrieves a comparable cohort.
+12. Backend computes statistics and rules deterministically.
+13. LLM explains the evidence without changing calculations.
+14. User records the eventual outcome and completes a review.
 
 ## 9. Functional requirements
 ### FR-001 Notion preview
@@ -185,6 +187,24 @@ Store:
 - calculation version;
 - embedding/model versions;
 - prompt/model version when an LLM is used.
+
+### FR-007 Review queue and editable draft
+- List journal records by authenticated user with optional `review_status` and `import_id`
+  filters.
+- Support `limit` and `offset` pagination with newest records first.
+- Return queue summaries without forcing large raw journal bodies into list responses.
+- Provide a tenant-filtered single-record detail endpoint for raw evidence and draft state.
+- Persist deterministic normalization output in `JournalRecord.normalized_data`.
+- Treat `PENDING + normalized_data != null` as a saved draft; do not add a separate `DRAFT`
+  status.
+- Allow partial draft edits for trade-domain fields only. Unknown fields and lifecycle metadata
+  such as `user_id`, `review_status`, source hashes, timestamps, and lineage IDs are rejected.
+- A saved draft may be incomplete. Approval validates required `Trade` fields and returns
+  `missing_required_fields` with HTTP 422 when the final payload is incomplete.
+- Only approval creates a `Trade` and `TradeEmbedding`; saved drafts are not retrieval-eligible.
+- A second normalize call returns the existing draft and does not overwrite manual edits.
+- Terminal records cannot be edited. Approved records keep approve idempotency; ignored records
+  stay out of trade creation and retrieval.
 
 ## 10. Probability and statistical design
 The user's goal is valid: enough clean, comparable historical data can improve estimates. The engineering requirement is to avoid overstating precision.

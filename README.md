@@ -11,7 +11,8 @@ Implemented:
 - PostgreSQL + pgvector schema and Alembic migration;
 - safe Notion ZIP preview for Markdown/text/CSV;
 - persistent Notion ZIP imports into pending `JournalRecord` staging rows;
-- deterministic journal normalization drafts and approve/ignore review workflow;
+- review queue, single-record detail, persistent editable normalization drafts, and
+  approve/ignore workflow;
 - manual historical trade creation;
 - local development authentication via `X-User-Id`;
 - deterministic local embeddings with a provider interface;
@@ -127,18 +128,36 @@ curl -X POST http://localhost:8000/api/v1/imports/notion \
   -F 'file=@/path/to/notion-export.zip'
 
 curl -H 'X-User-Id: DEMO_USER_UUID' \
-  'http://localhost:8000/api/v1/journal-records?review_status=pending'
+  'http://localhost:8000/api/v1/journal-records?review_status=pending&limit=20&offset=0'
 ```
 
 ### Review an imported journal record
 
 Normalization is deterministic and conservative. Unknown fields remain null with warnings.
-Only approve creates a reviewed `Trade`, builds an embedding, and makes the trade eligible for
-candidate retrieval.
+The first normalize call persists `normalized_data` as the editable draft. Later normalize calls
+return the saved draft without overwriting manual edits. Draft saves do not create trades or
+embeddings; only approve creates a reviewed `Trade`, builds an embedding, and makes the trade
+eligible for candidate retrieval.
 
 ```bash
+curl -H 'X-User-Id: DEMO_USER_UUID' \
+  'http://localhost:8000/api/v1/journal-records?review_status=pending&limit=20&offset=0'
+
+curl -H 'X-User-Id: DEMO_USER_UUID' \
+  http://localhost:8000/api/v1/journal-records/JOURNAL_RECORD_ID
+
 curl -X POST http://localhost:8000/api/v1/journal-records/JOURNAL_RECORD_ID/normalize \
   -H 'X-User-Id: DEMO_USER_UUID'
+
+curl -X PATCH http://localhost:8000/api/v1/journal-records/JOURNAL_RECORD_ID/draft \
+  -H 'Content-Type: application/json' \
+  -H 'X-User-Id: DEMO_USER_UUID' \
+  -d '{
+    "strategy": "ICT",
+    "setup_tags": ["liquidity_sweep", "mss"],
+    "mistake_tags": [],
+    "timeframe": "5m"
+  }'
 
 curl -X POST http://localhost:8000/api/v1/journal-records/JOURNAL_RECORD_ID/approve \
   -H 'Content-Type: application/json' \
@@ -193,7 +212,6 @@ See `docs/ARCHITECTURE.md` and `SPEC.md` for formulas, assumptions, and future c
 
 Do not deploy this scaffold publicly yet. First:
 - replace local `X-User-Id` auth with production authentication;
-- persist imports idempotently;
 - encrypt production storage and redact logs;
 - add request limits and prompt-injection controls.
 
