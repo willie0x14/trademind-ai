@@ -12,7 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from trademind.models.entities import JournalRecord, Trade
 from trademind.models.enums import JournalReviewStatus
-from trademind.schemas.journal_records import NormalizedTradeDraft, TradeDraftOverrides
+from trademind.schemas.journal_records import (
+    NormalizedTradeDraft,
+    TradeDraftOverrides,
+    TradeDraftPatch,
+)
 from trademind.schemas.trades import TradeCreate
 from trademind.services.embeddings import EmbeddingProvider
 from trademind.services.journal_normalizer import JournalRecordNormalizer
@@ -56,6 +60,8 @@ async def normalize_journal_record(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Journal record is already {record.review_status.value}.",
         )
+    if record.normalized_data is not None:
+        return _stored_draft(record)
 
     draft = (normalizer or JournalRecordNormalizer()).normalize(record)
     record.normalized_data = draft.model_dump(mode="json")
@@ -64,6 +70,45 @@ async def normalize_journal_record(
     await db.commit()
     await db.refresh(record)
     return draft
+
+
+async def update_journal_record_draft(
+    db: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    record_id: uuid.UUID,
+    patch: TradeDraftPatch,
+    normalizer: JournalRecordNormalizer | None = None,
+) -> NormalizedTradeDraft:
+    record = await get_owned_journal_record(db, user_id=user_id, record_id=record_id)
+    if record.review_status != JournalReviewStatus.PENDING:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Journal record is already {record.review_status.value}.",
+        )
+
+    draft = _stored_draft(record) if record.normalized_data is not None else (
+        normalizer or JournalRecordNormalizer()
+    ).normalize(record)
+    draft_data = draft.model_dump(mode="json")
+    patch_data = patch.model_dump(mode="json", exclude_unset=True)
+    if "market_context" in patch_data and patch_data["market_context"] is not None:
+        patch_data["market_context"] = {
+            **(draft_data.get("market_context") or {}),
+            **patch_data["market_context"],
+        }
+    draft_data.update(patch_data)
+
+    updated_draft = NormalizedTradeDraft.model_validate(draft_data)
+    updated_draft.missing_required_fields = _missing_required_fields(
+        _draft_to_payload_data(updated_draft)
+    )
+    record.normalized_data = updated_draft.model_dump(mode="json")
+    record.normalization_warnings = updated_draft.normalization_warnings
+    record.normalized_at = record.normalized_at or datetime.now(UTC)
+    await db.commit()
+    await db.refresh(record)
+    return updated_draft
 
 
 async def approve_journal_record(
@@ -91,7 +136,9 @@ async def approve_journal_record(
             detail=f"Journal record is already {record.review_status.value}.",
         )
 
-    draft = (normalizer or JournalRecordNormalizer()).normalize(record)
+    draft = _stored_draft(record) if record.normalized_data is not None else (
+        normalizer or JournalRecordNormalizer()
+    ).normalize(record)
     payload_data = _draft_to_payload_data(draft)
     payload_data.update(overrides.model_dump(exclude_none=True))
     payload_data["market_context"] = {
@@ -123,7 +170,8 @@ async def approve_journal_record(
     )
 
     now = datetime.now(UTC)
-    record.normalized_data = draft.model_dump(mode="json")
+    if record.normalized_data is None:
+        record.normalized_data = draft.model_dump(mode="json")
     record.normalization_warnings = draft.normalization_warnings
     record.normalized_at = record.normalized_at or now
     record.review_status = JournalReviewStatus.REVIEWED
@@ -183,3 +231,13 @@ def _draft_to_payload_data(draft: NormalizedTradeDraft) -> dict[str, Any]:
 def _missing_required_fields(payload_data: dict[str, Any]) -> list[str]:
     required = ("asset", "direction", "outcome")
     return [field for field in required if payload_data.get(field) is None]
+
+
+def _stored_draft(record: JournalRecord) -> NormalizedTradeDraft:
+    data = dict(record.normalized_data or {})
+    data.setdefault("source_journal_record_id", record.id)
+    if record.normalization_warnings is not None:
+        data["normalization_warnings"] = record.normalization_warnings
+    draft = NormalizedTradeDraft.model_validate(data)
+    draft.missing_required_fields = _missing_required_fields(_draft_to_payload_data(draft))
+    return draft

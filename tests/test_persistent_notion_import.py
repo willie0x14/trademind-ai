@@ -23,6 +23,14 @@ class _ScalarResult:
         return self._rows
 
 
+class _SingleScalarResult:
+    def __init__(self, value: Any) -> None:
+        self._value = value
+
+    def scalar_one(self) -> Any:
+        return self._value
+
+
 class _FakeAsyncSession:
     def __init__(self) -> None:
         self.users: dict[uuid.UUID, User] = {}
@@ -107,6 +115,17 @@ class _FakeAsyncSession:
             rows.sort(key=lambda record: record.created_at, reverse=True)
             return _ScalarResult(rows)
         raise AssertionError(f"Unsupported scalars statement entity: {entity}")
+
+    async def execute(self, statement: Any) -> _SingleScalarResult:
+        params = self._statement_params(statement)
+        values = list(params.values())
+        user_ids = [value for value in values if isinstance(value, uuid.UUID)]
+        user_id = user_ids[0]
+        rows = [record for record in self.journal_records if record.user_id == user_id]
+        if len(user_ids) > 1:
+            import_session_id = user_ids[1]
+            rows = [record for record in rows if record.import_session_id == import_session_id]
+        return _SingleScalarResult(len(rows))
 
     def _assign_persisted_defaults(self, entity: Any) -> None:
         if getattr(entity, "id", None) is None:
@@ -250,9 +269,10 @@ def test_import_and_journal_record_reads_are_tenant_isolated() -> None:
 
     assert created.status_code == 201
     assert owner_records.status_code == 200
-    assert len(owner_records.json()) == 1
+    assert len(owner_records.json()["items"]) == 1
     assert other_records.status_code == 200
-    assert other_records.json() == []
+    assert other_records.json()["items"] == []
+    assert other_records.json()["total"] == 0
     assert other_import.status_code == 404
 
 
