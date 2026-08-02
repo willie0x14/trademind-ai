@@ -1,0 +1,409 @@
+:root {
+  color: #172326;
+  background: #f5f7f4;
+  font-family:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.5;
+  font-weight: 400;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
+.app-shell {
+  min-height: 100vh;
+}
+
+.topbar {
+  align-items: center;
+  background: #ffffff;
+  border-bottom: 1px solid #d9e2df;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 1fr minmax(280px, 460px) auto;
+  padding: 16px 28px;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+
+.brand {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  min-width: 220px;
+}
+
+.brand-mark {
+  height: 44px;
+  width: 44px;
+}
+
+.brand h1 {
+  font-size: 20px;
+  line-height: 1.1;
+  margin: 0;
+}
+
+.brand span,
+.dev-user span,
+.eyebrow,
+.muted,
+small {
+  color: #63706c;
+}
+
+.dev-user {
+  display: grid;
+  gap: 4px;
+}
+
+.dev-user span,
+.field span,
+.eyebrow {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.dev-user input,
+.field input,
+.field select,
+.field textarea {
+  border: 1px solid #c7d2ce;
+  border-radius: 6px;
+  color: #172326;
+  min-height: 40px;
+  padding: 9px 10px;
+  width: 100%;
+}
+
+.field textarea {
+  min-height: 104px;
+  resize: vertical;
+}
+
+.code-input {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+
+.workspace {
+  margin: 0 auto;
+  max-width: 1440px;
+  padding: 24px;
+}
+
+.tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.tab,
+.button {
+  border: 1px solid #c7d2ce;
+  border-radius: 6px;
+  min-height: 40px;
+  padding: 9px 14px;
+}
+
+.tab {
+  background: #ffffff;
+  color: #263331;
+}
+
+.tab.active {
+  background: #12343b;
+  border-color: #12343b;
+  color: #ffffff;
+}
+
+.button.primary {
+  background: #176b70;
+  border-color: #176b70;
+  color: #ffffff;
+}
+
+.button.secondary {
+  background: #ffffff;
+  color: #263331;
+}
+
+.page-grid {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(320px, 0.85fr) minmax(360px, 1.15fr);
+}
+
+.review-layout {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+}
+
+.panel {
+  background: #ffffff;
+  border: 1px solid #d9e2df;
+  border-radius: 8px;
+  padding: 20px;
+}
+
+.section-heading,
+.draft-heading,
+.actions,
+.pagination {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+h2,
+h3,
+h4,
+p {
+  margin-top: 0;
+}
+
+h2 {
+  font-size: 24px;
+  line-height: 1.2;
+  margin-bottom: 4px;
+}
+
+h3 {
+  font-size: 18px;
+  margin-bottom: 10px;
+}
+
+h4 {
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.form-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.list {
+  display: grid;
+  gap: 10px;
+}
+
+.list.compact {
+  gap: 8px;
+}
+
+.list-item {
+  align-items: center;
+  background: #f8faf8;
+  border: 1px solid #d9e2df;
+  border-radius: 8px;
+  color: #172326;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  padding: 12px;
+  text-align: left;
+  width: 100%;
+}
+
+.list-item.selected {
+  border-color: #176b70;
+  box-shadow: 0 0 0 2px rgba(23, 107, 112, 0.14);
+}
+
+.list-item.passive {
+  cursor: default;
+}
+
+.list-item strong,
+.list-item small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.badge {
+  background: #e9f4f1;
+  border: 1px solid #c8e0da;
+  border-radius: 999px;
+  color: #176b70;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 8px;
+  text-transform: uppercase;
+}
+
+.count {
+  color: #4c5a56;
+  font-size: 13px;
+}
+
+.alert,
+.result-box,
+.warning-list {
+  border-radius: 8px;
+  margin: 14px 0;
+  padding: 12px;
+}
+
+.alert.error {
+  background: #fff1ef;
+  border: 1px solid #f0b8ad;
+  color: #872f21;
+}
+
+.alert.success {
+  background: #edf8f0;
+  border: 1px solid #b7dfc0;
+  color: #245d32;
+}
+
+.result-box {
+  background: #f8faf8;
+  border: 1px solid #d9e2df;
+}
+
+.warning-list {
+  background: #fff8e6;
+  border: 1px solid #ecd189;
+  color: #6a4e08;
+}
+
+.warning-list p,
+.warning-list li {
+  margin: 0 0 6px;
+}
+
+.warning-list p:last-child,
+.warning-list li:last-child {
+  margin-bottom: 0;
+}
+
+.metrics-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0 0 14px;
+}
+
+.metrics-grid div {
+  background: #f8faf8;
+  border: 1px solid #d9e2df;
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.metrics-grid dt {
+  color: #63706c;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 4px;
+  text-transform: uppercase;
+}
+
+.metrics-grid dd {
+  font-size: 18px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.two-column {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(280px, 0.85fr) minmax(360px, 1.15fr);
+}
+
+pre {
+  background: #f4f6f5;
+  border: 1px solid #d9e2df;
+  border-radius: 8px;
+  max-height: 360px;
+  overflow: auto;
+  padding: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.draft-form {
+  margin-top: 12px;
+}
+
+.empty-detail {
+  align-items: center;
+  display: grid;
+  min-height: 360px;
+  place-items: center;
+  text-align: center;
+}
+
+.explanation {
+  background: #f8faf8;
+  border-left: 4px solid #73d2de;
+  padding: 12px;
+}
+
+@media (max-width: 1080px) {
+  .page-grid,
+  .review-layout,
+  .two-column {
+    grid-template-columns: 1fr;
+  }
+
+  .topbar {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .workspace {
+    padding: 16px;
+  }
+
+  .tabs,
+  .section-heading,
+  .draft-heading,
+  .actions,
+  .pagination {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .form-grid,
+  .metrics-grid,
+  .list-item {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,5 @@
+<svg width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="TradeMind AI mark" xmlns="http://www.w3.org/2000/svg">
+  <rect x="6" y="6" width="52" height="52" rx="10" fill="#12343b"/>
+  <path d="M17 39L28 28L36 36L48 20" fill="none" stroke="#73d2de" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M18 46H48" stroke="#f6d365" stroke-width="4" stroke-linecap="round"/>
+</svg>
