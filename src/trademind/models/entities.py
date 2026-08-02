@@ -5,7 +5,6 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from trademind.db.vector import VECTOR
 from sqlalchemy import (
     DateTime,
     Enum,
@@ -22,7 +21,15 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from trademind.db.base import Base
-from trademind.models.enums import ConfidenceLabel, SourceType, TradeDirection, TradeOutcome
+from trademind.db.vector import VECTOR
+from trademind.models.enums import (
+    ConfidenceLabel,
+    ImportSessionStatus,
+    JournalReviewStatus,
+    SourceType,
+    TradeDirection,
+    TradeOutcome,
+)
 
 EMBEDDING_DIMENSIONS = 1536
 
@@ -44,26 +51,64 @@ class User(TimestampMixin, Base):
     display_name: Mapped[str | None] = mapped_column(String(120))
 
 
-class JournalRecord(TimestampMixin, Base):
-    __tablename__ = "journal_records"
+class ImportSession(Base):
+    __tablename__ = "import_sessions"
     __table_args__ = (
-        Index("ix_journal_records_user_created", "user_id", "created_at"),
-        UniqueConstraint("user_id", "source_type", "source_ref", name="uq_journal_source"),
+        UniqueConstraint("user_id", "source_type", "source_hash", name="uq_import_source_hash"),
+        Index("ix_import_sessions_user_created", "user_id", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    source_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    filename: Mapped[str] = mapped_column(String(500), nullable=False)
+    source_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[ImportSessionStatus] = mapped_column(
+        Enum(ImportSessionStatus, name="import_session_status"), nullable=False
+    )
+    record_count: Mapped[int] = mapped_column(default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    journal_records: Mapped[list[JournalRecord]] = relationship(back_populates="import_session")
+
+
+class JournalRecord(TimestampMixin, Base):
+    __tablename__ = "journal_records"
+    __table_args__ = (
+        Index("ix_journal_records_user_created", "user_id", "created_at"),
+        Index("ix_journal_records_import_session", "import_session_id"),
+        UniqueConstraint("user_id", "source_hash", name="uq_journal_records_user_source_hash"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    import_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("import_sessions.id", ondelete="CASCADE")
+    )
     source_type: Mapped[SourceType] = mapped_column(
         Enum(SourceType, name="source_type"), nullable=False
     )
     source_ref: Mapped[str] = mapped_column(String(500), nullable=False)
+    source_path: Mapped[str] = mapped_column(String(1000), nullable=False)
+    source_record_key: Mapped[str | None] = mapped_column(String(500))
     title: Mapped[str] = mapped_column(String(500), nullable=False)
-    raw_text: Mapped[str] = mapped_column(Text, nullable=False)
+    raw_text: Mapped[str | None] = mapped_column(Text)
+    raw_fields: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
     normalized_text: Mapped[str | None] = mapped_column(Text)
     source_metadata: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    source_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    review_status: Mapped[JournalReviewStatus] = mapped_column(
+        Enum(JournalReviewStatus, name="journal_review_status"), nullable=False
+    )
 
+    import_session: Mapped[ImportSession | None] = relationship(back_populates="journal_records")
     trades: Mapped[list[Trade]] = relationship(back_populates="journal_record")
 
 

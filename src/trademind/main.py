@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.responses import ORJSONResponse
 
-from trademind.api.routers import candidates, health, imports, trades
+from trademind.api.routers import candidates, health, imports, journal_records, trades
 from trademind.core.config import get_settings
 
 settings = get_settings()
@@ -21,5 +21,6 @@ app = FastAPI(
 
 app.include_router(health.router)
 app.include_router(imports.router, prefix=settings.api_v1_prefix)
+app.include_router(journal_records.router, prefix=settings.api_v1_prefix)
 app.include_router(trades.router, prefix=settings.api_v1_prefix)
 app.include_router(candidates.router, prefix=settings.api_v1_prefix)

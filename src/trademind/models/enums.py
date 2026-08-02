@@ -9,6 +9,18 @@ class SourceType(StrEnum):
     MANUAL = "manual"
 
 
+class ImportSessionStatus(StrEnum):
+    PROCESSING = "processing"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class JournalReviewStatus(StrEnum):
+    PENDING = "pending"
+    REVIEWED = "reviewed"
+    IGNORED = "ignored"
+
+
 class TradeDirection(StrEnum):
     LONG = "long"
     SHORT = "short"
