@@ -92,6 +92,7 @@ export function ImportPage({ userId, onReviewImport }: ImportPageProps) {
               <Metric label="Records" value={String(result.record_count)} />
               <Metric label="Created" value={String(result.created_count)} />
               <Metric label="Duplicates" value={String(result.duplicate_count)} />
+              <Metric label="Evidence" value={String(result.evidence_count)} />
             </dl>
             {result.warnings.length > 0 ? (
               <ul className="warning-list">

@@ -9,5 +9,5 @@
     "rootDir": "src",
     "skipLibCheck": true
   },
-  "include": ["src/lib/format.ts"]
+  "include": ["src/lib/format.ts", "src/lib/evidenceImages.ts", "src/lib/types.ts"]
 }
